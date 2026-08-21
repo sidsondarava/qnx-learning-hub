@@ -78,8 +78,8 @@ CLIENT THREAD                                   SERVER THREAD
 
 ## Code References
 
-* [Server Implementation (`server.c`)](https://www.google.com/search?q=../src/01_native_messages/server.c)
-* [Client Implementation (`client.c`)](https://www.google.com/search?q=../src/01_native_messages/client.c)
+* [Server Implementation (`server.c`)](https://github.com/sidsondarava/qnx-learning-hub/blob/main/src/IPC/01_native_messages/Server.c)
+* [Client Implementation (`client.c`)](https://github.com/sidsondarava/qnx-learning-hub/blob/main/src/IPC/01_native_messages/client.c)
 
 ```
 
