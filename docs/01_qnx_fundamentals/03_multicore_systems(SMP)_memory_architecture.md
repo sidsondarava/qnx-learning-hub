@@ -94,3 +94,9 @@ FALSE SHARING SCENARIO (64-Byte Cache Line)
 | **API Naming** | `pthread_setaffinity_np` (uses `cpu_set_t`). | `pthread_setaffinity_np` (uses `unsigned int` or `rms_t` runmask). |
 | **Default Scheduling** | Load balancer aggressively migrates threads across cores. | Scheduler prioritizes cache locality but permits core migration unless affinity is locked. |
 | **Real-Time Core Reservation** | Handled via `isolcpus` kernel boot parameters. | Handled via `pthread_setaffinity_np` or QNX **Adaptive Partitioning** runmasks. |
+
+
+
+## Code References
+
+* [Resource Manager Server (`resmgr_rw_server.cpp`)](../../src/multicore_systems(SMP)_memory_architecture/smp_affinity_demo.cpp)
