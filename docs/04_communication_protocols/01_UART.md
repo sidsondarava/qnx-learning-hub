@@ -134,4 +134,4 @@ Client Application ──► open("/dev/ser1") / read() / write()
 
 ## Code References
 
-* [Resource Manager Server (`resmgr_rw_server.cpp`)](../../src/communication_protocols/uart_demo.cpp)
+* [UART (`uart_demo.cpp`)](../../src/communication_protocols/uart_demo.cpp)

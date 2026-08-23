@@ -111,4 +111,4 @@ Hardware Signal ───► Interrupt Latency ───► ISR Execution ──
 
 ## Code References
 
-* [Resource Manager Server (`resmgr_rw_server.cpp`)](../../src/resource_managers/resmgr_rw_server.cpp)
+* [scheduling_demo (`scheduling_demo.cpp`)](../../src/deterministic_scheduling_latency/scheduling_demo.cpp)

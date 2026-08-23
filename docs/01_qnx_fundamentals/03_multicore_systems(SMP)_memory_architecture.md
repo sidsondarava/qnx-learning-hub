@@ -99,4 +99,4 @@ FALSE SHARING SCENARIO (64-Byte Cache Line)
 
 ## Code References
 
-* [Resource Manager Server (`resmgr_rw_server.cpp`)](../../src/multicore_systems(SMP)_memory_architecture/smp_affinity_demo.cpp)
+* [smp_affinity_demo(`smp_affinity_demo.cpp`)](../../src/multicore_systems(SMP)_memory_architecture/smp_affinity_demo.cpp)
