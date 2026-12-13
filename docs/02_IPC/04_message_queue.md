@@ -1,7 +1,23 @@
-```markdown
 # Inter-Process Communication (IPC): POSIX Message Queues
 
-POSIX Message Queues enable asynchronous, discrete message passing across processes using named system objects (`/name`). The microkernel (`procnto` or `mqueue` server) allocates and manages an internal message buffer, allowing processes to exchange data without needing to execute simultaneously.
+> **In one line:** A named, buffered, **priority-ordered** mailbox: senders `mq_send()` and continue, receivers `mq_receive()` the highest-priority oldest message; message boundaries are preserved.
+
+## Quick Revision
+
+| Item | Remember |
+| :--- | :--- |
+| Type | Asynchronous (buffered) |
+| Name | Must start with `/` (e.g., `/my_queue`) |
+| Open | `mq_open(name, flags, mode, &attr)` |
+| Capacity | `mq_maxmsg` messages × `mq_msgsize` bytes |
+| Order | Highest priority first, FIFO within same priority |
+| Queue full | `mq_send()` blocks (or `EAGAIN` with `O_NONBLOCK`) |
+| Receive buffer | Must be `>= mq_msgsize` else `EMSGSIZE` |
+| Notify | `mq_notify()` with a `sigevent` (signal / pulse / thread) |
+| QNX server | `mqueue` resource manager must be running |
+| Cleanup | `mq_close()` + `mq_unlink()` |
+
+POSIX Message Queues enable asynchronous, discrete message passing across processes using named system objects (`/name`). A queue manager allocates and manages an internal message buffer, allowing processes to exchange data without needing to execute simultaneously.
 
 ---
 
@@ -56,10 +72,10 @@ PRODUCER PROCESS                                 CONSUMER PROCESS
 
 ---
 
-## QNX Implementation Detail (`mqueue` vs. Kernel Direct)
+## QNX Implementation Detail (`mqueue` Server)
 
-* In QNX Neutrino, POSIX message queues are provided either via the microkernel directly or by launching the external queue manager server (`mqueue`).
-* Creating queues under `/dev/mqueue` allocates ring buffers managed directly by system memory resources.
+* In QNX Neutrino, POSIX message queues are **not** inside the microkernel. They are provided by the **`mqueue` resource manager**, which must be started (e.g., from the boot script).
+* Queues appear under `/dev/mqueue/`. Internally, `mq_send()` / `mq_receive()` are QNX messages to the `mqueue` server, so each operation costs a message pass plus a copy into the queue buffer.
 
 ---
 
@@ -68,6 +84,56 @@ PRODUCER PROCESS                                 CONSUMER PROCESS
 * **Asynchronous Command Logging & Telemetry:** Low-priority background logging services processing telemetry packets from high-priority tasks.
 * **Priority Event Dispatching:** Distributing system alarms or emergency shut-off notifications where urgent commands must preempt standard task messages.
 * **Decoupled Producer-Consumer Workflows:** Workflows where producers generate bursts of data that consumers process at varying speeds.
+
+---
+
+## Common Mistakes / Gotchas
+
+* **`mq_open()` fails with `ENOSYS`/`ENOENT`** on QNX – the `mqueue` server is not running.
+* **Receive buffer too small** → `EMSGSIZE`. Always size it with `mq_getattr()`.
+* **Queue name without leading `/`** is not portable.
+* **Forgetting `mq_unlink()`** leaves old messages in the queue for the next run.
+* **Attributes ignored** – `attr` only applies when the queue is **created** (`O_CREAT`).
+
+---
+
+## Interview Questions
+
+<details>
+<summary><b>Q1. Message queue vs. pipe?</b></summary>
+
+Message queues keep message boundaries and support priorities; pipes are unstructured byte streams in FIFO order.
+</details>
+
+<details>
+<summary><b>Q2. Message queue vs. QNX native message?</b></summary>
+
+Queue: asynchronous, buffered, sender does not wait for the receiver, POSIX portable. Native message: synchronous, no buffer, sender waits for reply, priority inheritance, faster.
+</details>
+
+<details>
+<summary><b>Q3. What happens when the queue is full?</b></summary>
+
+`mq_send()` blocks until space is available, or returns `EAGAIN` if the queue was opened with `O_NONBLOCK`. `mq_timedsend()` lets you block with a timeout.
+</details>
+
+<details>
+<summary><b>Q4. How are messages ordered?</b></summary>
+
+By priority (higher first). Among equal priorities, FIFO.
+</details>
+
+<details>
+<summary><b>Q5. How do you get notified without blocking in mq_receive()?</b></summary>
+
+Use `mq_notify()` with a `sigevent` (signal, pulse or thread) that fires when a message arrives in an empty queue.
+</details>
+
+---
+
+## Remember
+
+**Named mailbox, async, priority-ordered, boundaries kept. QNX needs the `mqueue` server.**
 
 ---
 

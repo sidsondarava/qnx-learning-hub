@@ -1,5 +1,22 @@
 # Resource Managers (`iofunc_*`)
 
+> **In one line:** A resource manager is a **user-space server** that registers a path (e.g., `/dev/mydev`); clients use normal `open`/`read`/`write`/`devctl`, libc turns them into **messages**, and the resource manager handles them.
+
+## Quick Revision
+
+| Item | Remember |
+| :--- | :--- |
+| What | User-space driver/server owning a pathname |
+| Register path | `resmgr_attach()` |
+| Default handlers | `iofunc_func_init()` fills connect + I/O function tables |
+| Device object | `iofunc_attr_t` – **one per device** (permissions, size, times) |
+| Client session | `iofunc_ocb_t` (OCB) – **one per `open()`** (offset, mode) |
+| Main loop | `dispatch_block()` + `dispatch_handler()` |
+| Message types | `_IO_CONNECT` (open), `_IO_READ`, `_IO_WRITE`, `_IO_DEVCTL`, `_IO_CLOSE` |
+| Permission helpers | `iofunc_read_verify()`, `iofunc_write_verify()` |
+| Reply styles | Fill `ctp` + return `_RESMGR_NPARTS()` / `_RESMGR_DEFAULT`, or `MsgReply()` + `_RESMGR_NOREPLY` |
+| Why | Fault isolation, restartable drivers, POSIX interface, priority inheritance |
+
 QNX Resource Managers are user-space processes that register a pathname prefix (such as `/dev/myresmgr`) with the microkernel (`procnto`). They act as proxy daemons, converting standard POSIX I/O calls (`open`, `read`, `write`, `devctl`, `close`) from client applications into underlying device actions via QNX Native Messages.
 
 ---
@@ -108,6 +125,62 @@ CLIENT APP (User Space)                           RESOURCE MANAGER PROCESS (User
 * **Hardware Device Drivers:** CAN bus, SPI, UART, PCIe, and sensor interfaces exposed via `/dev/`.
 * **Virtual Systems & Gateways:** In-memory global state registers or diagnostic monitors (`/dev/system_status`).
 * **Controlled Multi-Client Access:** Safely multiplexing multiple user-space processes attempting to communicate with a single hardware unit.
+
+---
+
+## Common Mistakes / Gotchas
+
+* **Calling `MsgReply()` and also returning a status** – the client gets two replies (error). If you reply yourself, return `_RESMGR_NOREPLY`.
+* **Not updating `ocb->offset`** in `read` – clients like `cat` loop forever because EOF is never reached.
+* **Skipping `iofunc_*_verify()`** – bypasses permission and open-mode checks.
+* **Single-threaded resource manager** with slow hardware calls blocks all clients. Use a thread pool (`thread_pool_create()`) or reply later.
+* **Running as non-root without abilities** – `resmgr_attach()` needs `PROCMGR_AID_PATHSPACE`.
+
+---
+
+## Interview Questions
+
+<details>
+<summary><b>Q1. What is a resource manager?</b></summary>
+
+A user-space process that registers a pathname and handles POSIX I/O requests (sent as QNX messages) for that path. Drivers, filesystems and many system services are resource managers.
+</details>
+
+<details>
+<summary><b>Q2. What happens when a client calls open("/dev/mydev")?</b></summary>
+
+libc asks the process manager (`procnto`) who owns the path; it returns the resource manager's node/pid/chid. libc connects and sends an `_IO_CONNECT` message. The resource manager checks permissions, creates an OCB, and replies. The client now has an `fd` (a connection to that resource manager).
+</details>
+
+<details>
+<summary><b>Q3. Difference between attribute structure and OCB?</b></summary>
+
+`iofunc_attr_t` describes the device (one per device). `iofunc_ocb_t` describes one open session (one per `open()`, holds offset and open mode). Two clients opening the same device share the attr but have separate OCBs.
+</details>
+
+<details>
+<summary><b>Q4. How is a custom command sent to a driver?</b></summary>
+
+With `devctl(fd, DCMD_xxx, data, size, &info)`. The resource manager handles `_IO_DEVCTL`. It is the QNX equivalent of Linux `ioctl()`.
+</details>
+
+<details>
+<summary><b>Q5. What are the advantages of user-space drivers?</b></summary>
+
+A crash kills only the driver process (no kernel panic), it can be restarted at runtime, debugged with normal tools (gdb), and runs at a controlled priority.
+</details>
+
+<details>
+<summary><b>Q6. How does a resource manager handle multiple clients concurrently?</b></summary>
+
+With a thread pool (`thread_pool_create()`); each thread blocks in `dispatch_block()` and handles one message. Shared device state must be protected (the `iofunc` layer can lock the attr structure).
+</details>
+
+---
+
+## Remember
+
+**Path → `resmgr_attach()`. Device → attr. Each `open()` → OCB. POSIX call → message → handler → reply once.**
 
 ---
 

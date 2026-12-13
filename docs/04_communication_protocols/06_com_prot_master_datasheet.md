@@ -1,5 +1,28 @@
 # Master Summary: Embedded Communication Protocols
 
+## 1-Minute Revision
+
+| Protocol | Remember in one line |
+| :--- | :--- |
+| **UART** | 2 wires, no clock, same baud both sides, 8N1 = 10 bits/byte |
+| **RS-232** | UART at ±12 V inverted levels, ~15 m, DB9 pins 2/3/5 |
+| **SPI** | 4 wires, master clock, full duplex, CS per slave, fastest, no ACK |
+| **I2C** | 2 wires + pull-ups, 7-bit address, ACK per byte, 100/400 kHz |
+| **CAN** | Differential, 120 Ω both ends, lowest ID wins, 8 B (FD 64 B) |
+| **Aurora** | FPGA multi-Gbps serial lanes, point-to-point, app defines packets |
+
+| Question | Answer |
+| :--- | :--- |
+| Synchronous (has clock line)? | SPI, I2C |
+| Full duplex? | UART, RS-232, SPI |
+| Has addressing? | I2C (address), CAN (message ID) |
+| Has built-in ACK? | I2C, CAN |
+| Differential? | CAN, RS-485/422, Aurora (high-speed serial) |
+| Multi-master? | I2C, CAN |
+| Longest distance? | CAN / RS-485 (hundreds of m to 1 km) |
+| Fastest? | Aurora (Gbps) > SPI (tens of MHz) |
+| QNX access? | All via resource managers: `open()` + `read`/`write` + `devctl()` (`termios` for serial) |
+
 ## 1. Executive Protocol Overview
 
 Embedded systems rely on serial protocols to move data across hardware interfaces. Choosing the correct protocol depends on **speed**, **distance**, **topology**, **pin count**, and **real-time determinism**.
@@ -31,7 +54,7 @@ Embedded systems rely on serial protocols to move data across hardware interface
 | **Max Distance** | PCB-level (< 1 meter) | ~15 meters (50 feet) | PCB-level (< 30 cm) | PCB-level (< 1 meter) | 40m @ 1Mbps (1km @ 50kbps) | Fiber link distance (module-dependent) |
 | **Addressing** | None | None | Hardware Chip Select (CS) | 7-bit / 10-bit In-Band ID | 11-bit / 29-bit Message ID | Application packet-defined |
 | **Error Checking** | Parity bit (Optional) | Parity bit (Optional) | None (Hardware shift) | In-Band ACK / NACK bit | 15-bit / 21-bit CRC + ACK | 8B/10B or 64B/66B + optional application CRC |
-| **QNX Driver** | `devc-ser8250` | `devc-ser8250` | `devc-spi-*` | `devc-i2c-*` | `devct-can-*` | Board/FPGA vendor resource manager |
+| **QNX Driver** | `devc-ser8250` | `devc-ser8250` | BSP SPI driver | BSP I2C driver | `dev-can-*` | Board/FPGA vendor resource manager |
 | **QNX Node** | `/dev/ser1` | `/dev/ser1` | `/dev/spi0` | `/dev/i2c0` | `/dev/can1` | Board-specific, e.g. `/dev/fpga0` |
 
 ---
@@ -129,3 +152,43 @@ Embedded systems rely on serial protocols to move data across hardware interface
                                               [ I2C ]            [ UART ]
 
 ```
+
+---
+
+## 5. Interview Questions (Comparison Style)
+
+<details>
+<summary><b>Q1. SPI vs. I2C – when to use which?</b></summary>
+
+SPI for speed (flash, displays, fast ADCs) when you can spare pins. I2C for many slow devices (sensors, RTC, PMIC, EEPROM) with only 2 wires.
+</details>
+
+<details>
+<summary><b>Q2. Why is CAN used in cars instead of UART or RS-485?</b></summary>
+
+Multi-master broadcast, priority-based non-destructive arbitration (deterministic latency for important messages), strong error detection and automatic fault confinement, and differential noise immunity.
+</details>
+
+<details>
+<summary><b>Q3. Synchronous vs. asynchronous serial?</b></summary>
+
+Synchronous protocols (SPI, I2C) share a clock line. Asynchronous ones (UART, CAN) have no clock wire; both sides use the agreed bitrate and resynchronize on signal edges.
+</details>
+
+<details>
+<summary><b>Q4. How are all these protocols accessed in QNX?</b></summary>
+
+Through user-space resource managers: the app calls `open("/dev/...")`, then `read()`/`write()`, `devctl()` for configuration (or `termios` for serial). A driver crash does not crash the kernel.
+</details>
+
+<details>
+<summary><b>Q5. A sensor returns all 0xFF. What do you check?</b></summary>
+
+SPI: mode (CPOL/CPHA), CS, MISO wiring, clock speed. I2C: address (7- vs 8-bit), pull-ups, NACK. Generally: power, ground, and a logic analyzer trace.
+</details>
+
+---
+
+## 6. Remember
+
+**Speed: Aurora > SPI > UART/I2C/CAN. Wires: I2C 2, CAN 2, UART 2, SPI 4. Distance: CAN/RS-485 > RS-232 > on-board buses.**

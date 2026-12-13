@@ -1,5 +1,23 @@
 # Phase 1: QNX Fundamentals – Multicore Systems (SMP) & Memory Architecture
 
+> **In one line:** One `procnto-smp` kernel schedules threads on all cores; use **runmask (affinity)** to pin critical threads, **pad data to 64 bytes** to avoid false sharing, and use **atomics / memory barriers** for correct cross-core visibility.
+
+## Quick Revision
+
+| Concept | Remember |
+| :--- | :--- |
+| **SMP** | One OS, all cores, shared memory, any thread on any core |
+| **AMP** | Separate OS instance per core (e.g., QNX + Linux) |
+| **BMP** | QNX: one OS (SMP) but threads **bound** to cores with runmasks |
+| **Runmask / affinity** | Bitmask of allowed CPUs; set with `ThreadCtl(_NTO_TCTL_RUNMASK, ...)`, `RMSK_SET()`, or `on -C` |
+| **Cache line** | Typically 64 bytes |
+| **MESI** | Modified, Exclusive, Shared, Invalid |
+| **False sharing** | Different variables, same cache line, different cores → slow. Fix: `alignas(64)` |
+| **Memory barrier** | Stops CPU/compiler reordering (`std::atomic`, `atomic_thread_fence`, ARM `dmb`) |
+| **SMP priority rule** | Highest-priority READY threads run, one per core |
+
+---
+
 ## 1. What are Multicore Systems (SMP) in QNX?
 
 Symmetric Multiprocessing (SMP) allows the QNX microkernel (`procnto-smp`) to manage multiple execution cores on a single chip. In an SMP system, all CPU cores share a single unified physical memory space, and the QNX scheduler can run threads concurrently across any available core.
@@ -17,6 +35,14 @@ Modern automotive, industrial, and medical embedded platforms rely on multicore 
 ---
 
 ## 3. Key Concepts & Mechanisms
+
+### SMP vs. AMP vs. BMP
+
+| Model | How it works | Pros | Cons |
+| --- | --- | --- | --- |
+| **SMP** (Symmetric) | One QNX kernel manages all cores; scheduler moves threads freely | Simple, automatic load balancing | Thread migration can hurt cache and timing |
+| **AMP** (Asymmetric) | Each core runs its own OS instance | Strong separation, can mix OSes | Hard to share resources, manual partitioning |
+| **BMP** (Bound) | One QNX kernel (SMP) but threads are locked to cores via runmasks | SMP simplicity + AMP-like predictability | Must plan core assignment manually |
 
 ### A. CPU Affinity (`pthread_setaffinity_np`)
 
@@ -80,8 +106,10 @@ FALSE SHARING SCENARIO (64-Byte Cache Line)
 
 | API Function | Role |
 | --- | --- |
-| `pthread_setaffinity_np()` | Sets the runmask (CPU affinity bitmask) for a specific thread in QNX. |
+| `pthread_setaffinity_np()` | Sets the runmask (CPU affinity bitmask) for a specific thread (used in the demo). |
 | `pthread_getaffinity_np()` | Retrieves the active runmask for a target thread. |
+| `ThreadCtl(_NTO_TCTL_RUNMASK, ...)` | Native QNX call to set the calling thread's runmask. |
+| `on -C <cpu> <cmd>` | Shell utility to launch a program bound to a CPU. |
 | `RMSK_SET(cpu, &mask)` | Macro to set a specific CPU index bit inside the affinity mask. |
 | `std::atomic_thread_fence()` | C++ memory fence API enforcing memory ordering across cores. |
 
@@ -94,6 +122,62 @@ FALSE SHARING SCENARIO (64-Byte Cache Line)
 | **API Naming** | `pthread_setaffinity_np` (uses `cpu_set_t`). | `pthread_setaffinity_np` (uses `unsigned int` or `rms_t` runmask). |
 | **Default Scheduling** | Load balancer aggressively migrates threads across cores. | Scheduler prioritizes cache locality but permits core migration unless affinity is locked. |
 | **Real-Time Core Reservation** | Handled via `isolcpus` kernel boot parameters. | Handled via `pthread_setaffinity_np` or QNX **Adaptive Partitioning** runmasks. |
+
+---
+
+## 7. Common Mistakes / Gotchas
+
+* **"Disabling interrupts protects my data"** – only on the current core. On SMP another core can still access it; use mutexes, spinlocks or atomics.
+* **`volatile` is not a synchronization tool** – it does not create memory barriers. Use `std::atomic`.
+* **False sharing** in arrays of per-thread counters – pad each element to 64 bytes.
+* **Over-pinning** – binding many threads to one core removes load balancing and can cause missed deadlines.
+* **Single-core code that "worked"** may break on SMP because two threads now really run at the same time.
+
+---
+
+## 8. Interview Questions
+
+<details>
+<summary><b>Q1. What is the difference between SMP, AMP and BMP?</b></summary>
+
+SMP: one OS schedules all cores. AMP: separate OS per core. BMP: one QNX SMP kernel, but threads are bound to specific cores using runmasks, giving AMP-like predictability with SMP simplicity.
+</details>
+
+<details>
+<summary><b>Q2. What is CPU affinity and why use it in real-time systems?</b></summary>
+
+Affinity (runmask) restricts which cores a thread can run on. It keeps caches warm, avoids migration jitter, and isolates critical work from non-critical load.
+</details>
+
+<details>
+<summary><b>Q3. What is false sharing and how do you fix it?</b></summary>
+
+Two cores write different variables that sit in the same cache line, so the line keeps bouncing between caches. Fix by aligning/padding each hot variable to its own cache line (`alignas(64)`).
+</details>
+
+<details>
+<summary><b>Q4. Explain MESI briefly.</b></summary>
+
+A cache coherence protocol with four line states: Modified (dirty, only here), Exclusive (clean, only here), Shared (clean, in many caches), Invalid (stale). A write on one core invalidates the line on others.
+</details>
+
+<details>
+<summary><b>Q5. Why do we need memory barriers if caches are coherent?</b></summary>
+
+Coherence ensures all cores agree on one location's value, but CPUs and compilers can **reorder** reads/writes to different locations. Barriers (or atomics with acquire/release) enforce the order, e.g., "write data, then set ready flag".
+</details>
+
+<details>
+<summary><b>Q6. Mutex vs. spinlock on SMP?</b></summary>
+
+A mutex blocks the waiting thread (good for longer critical sections, supports priority inheritance). A spinlock busy-waits (good only for very short sections, e.g., between an ISR and a thread on another core).
+</details>
+
+---
+
+## 9. Remember
+
+**Pin critical threads (runmask), pad hot data to 64 bytes, use atomics/barriers – never `volatile` – for cross-core data.**
 
 
 

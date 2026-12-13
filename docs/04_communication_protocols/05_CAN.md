@@ -1,10 +1,31 @@
 # Communication Protocols: CAN (Controller Area Network)
 
+> **In one line:** CAN is a **differential, multi-master broadcast** bus where frames carry a **message ID (not an address)**; when nodes collide, **lowest ID wins** arbitration without losing data.
+
+## Quick Revision
+
+| Item | Remember |
+| :--- | :--- |
+| Wires | CAN_H, CAN_L (twisted pair) |
+| Termination | 120 Ω at **both** ends (≈ 60 Ω measured across bus) |
+| Dominant (0) | CAN_H ≈ 3.5 V, CAN_L ≈ 1.5 V (diff ≈ 2 V) |
+| Recessive (1) | Both ≈ 2.5 V (diff ≈ 0 V) |
+| Arbitration | Bitwise, non-destructive; **lower ID = higher priority** |
+| IDs | 11-bit (standard), 29-bit (extended) |
+| Payload | Classic CAN: 0–8 bytes; CAN FD: up to 64 bytes |
+| Speed | Classic up to 1 Mbps; CAN FD data phase up to ~5–8 Mbps |
+| Error checks | CRC, ACK, bit, stuff, form errors |
+| Bit stuffing | After 5 equal bits, insert 1 opposite bit |
+| Error states | Error Active → Error Passive (TEC/REC > 127) → Bus Off (TEC > 255) |
+| QNX | CAN resource manager → `/dev/canN`, `devctl(DCMD_CAN_*)` |
+
+---
+
 ## 1. What is CAN?
 
 **CAN (Controller Area Network)** is a robust, message-based, multi-master broadcast serial bus standard developed by Robert Bosch GmbH. Unlike address-based protocols (like I2C or IP networking), CAN nodes broadcast data frames across the entire physical bus. Every packet contains a prioritized **Message Identifier** rather than destination node addresses.
 
-In QNX Neutrino, CAN hardware controllers are managed by user-space drivers (such as `devct-can-*` or `devc-can-*`) and exposed as device nodes under `/dev/can1`, `/dev/can2`, etc.
+In QNX Neutrino, CAN hardware controllers are managed by user-space CAN drivers (`dev-can-*`, provided by the BSP) and exposed as device nodes such as `/dev/can1`.
 
 ---
 
@@ -81,7 +102,7 @@ In QNX Neutrino, CAN controllers are managed via character driver interface node
 User Application ──► open("/dev/can1") ──► devctl() / read() / write()
                                               │
                                               ▼
-                                   [ devct-can-* ] (Resource Manager)
+                                   [ dev-can-* ] (Resource Manager)
                                               │
                                               ▼
                                   CAN Controller Hardware (e.g., FlexCAN)
@@ -109,8 +130,86 @@ User Application ──► open("/dev/can1") ──► devctl() / read() / write
 | Feature | Linux | QNX Neutrino |
 | --- | --- | --- |
 | **Networking Architecture** | **SocketCAN** (`socket(PF_CAN, SOCK_RAW, CAN_RAW)`). Uses network stack interfaces (`can0`). | Character device resource managers (`/dev/can1`). Interactions via `devctl()`, `read()`, `write()`. |
-| **Driver Location** | Kernel modules (`drivers/net/can/`). | User-space drivers (`devct-can-*`). |
+| **Driver Location** | Kernel modules (`drivers/net/can/`). | User-space drivers (`dev-can-*`). |
 | **Filter Configuration** | Configured via `setsockopt()` on CAN socket handles. | Configured via `DCMD_CAN_SET_FILTER` devctl calls. |
+
+---
+
+## 6. Error Handling & Fault Confinement
+
+```text
+          TEC or REC > 127            TEC > 255
+ ERROR ACTIVE  ─────────────►  ERROR PASSIVE  ─────────────►  BUS OFF
+ (normal, sends active          (sends passive error           (node disconnects;
+  error flags)                   flags, waits longer)           needs 128×11 recessive
+      ▲                                                          bits to recover)
+      └──────────────── counters decrease on success ────────────┘
+```
+
+* **TEC / REC:** Transmit / Receive Error Counters inside each controller.
+* A faulty node removes **itself** from the bus, so it cannot block the rest of the network.
+
+---
+
+## 7. Common Mistakes / Gotchas
+
+* **Missing termination** (or 3 resistors) → reflections, errors. Measure ≈ 60 Ω between CAN_H and CAN_L with power off.
+* **Bitrate mismatch** → constant error frames, node goes Bus Off.
+* **Single node on a bus** → no ACK, transmitter keeps retrying (ACK error).
+* **Wrong ID priority design** – safety messages must have the **lowest** IDs.
+* **Too much bus load** (> ~70%) → low-priority IDs see long latency.
+
+---
+
+## 8. Interview Questions
+
+<details>
+<summary><b>Q1. How does CAN arbitration work?</b></summary>
+
+All nodes send their ID bit by bit and read back the bus. Dominant (0) overrides recessive (1). A node that sends 1 but reads 0 stops and becomes a receiver. The lowest ID wins, and its frame is not corrupted (non-destructive).
+</details>
+
+<details>
+<summary><b>Q2. Why is CAN differential?</b></summary>
+
+Noise affects both wires equally; the receiver only looks at the difference, so common-mode noise cancels out. Ideal for cars and factories.
+</details>
+
+<details>
+<summary><b>Q3. Why 120 Ω termination at both ends?</b></summary>
+
+Matches the cable's characteristic impedance to prevent signal reflections, and provides the path that pulls the bus back to recessive.
+</details>
+
+<details>
+<summary><b>Q4. What is bit stuffing?</b></summary>
+
+After 5 consecutive identical bits, the transmitter inserts one opposite bit so receivers can keep their clocks synchronized. Receivers remove it; a 6th identical bit is a stuff error.
+</details>
+
+<details>
+<summary><b>Q5. Explain error active, error passive and bus off.</b></summary>
+
+Based on TEC/REC counters. Error active: normal. Error passive (> 127): node may still communicate but signals errors passively. Bus off (TEC > 255): node stops transmitting until it recovers.
+</details>
+
+<details>
+<summary><b>Q6. CAN vs. CAN FD?</b></summary>
+
+CAN FD keeps the same arbitration but allows up to 64 bytes per frame and switches to a faster bitrate during the data phase.
+</details>
+
+<details>
+<summary><b>Q7. How is CAN accessed on QNX vs. Linux?</b></summary>
+
+Linux: SocketCAN (`socket(PF_CAN, ...)`, network interface `can0`). QNX: a user-space CAN resource manager (`/dev/canN`) used via `devctl()` / `read()` / `write()`.
+</details>
+
+---
+
+## 9. Remember
+
+**Differential, 120 Ω × 2, ID not address, lowest ID wins, 8 bytes (FD: 64), Error Active → Passive → Bus Off.**
 
 
 ## Code References

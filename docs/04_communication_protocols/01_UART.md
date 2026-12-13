@@ -1,5 +1,24 @@
 # Communication Protocols: UART (Universal Asynchronous Receiver-Transmitter)
 
+> **In one line:** UART sends bytes over **TX/RX without a clock**; both sides must agree on **baud rate and frame format** (e.g., 115200 8N1). In QNX it is used via `/dev/serN` and `termios`.
+
+## Quick Revision
+
+| Item | Remember |
+| :--- | :--- |
+| Wires | TX, RX, GND (+ optional RTS/CTS) |
+| Clock | None – asynchronous, both sides set same baud |
+| Duplex | Full duplex |
+| Frame | Start(0) + 5–9 data (LSB first) + optional parity + 1–2 stop(1) |
+| 8N1 | 8 data, no parity, 1 stop = 10 bits per byte |
+| Throughput | 115200 baud 8N1 ≈ 11.5 KB/s |
+| Errors | Framing, parity, overrun, break |
+| Flow control | HW: RTS/CTS; SW: XON/XOFF |
+| QNX driver | `devc-ser*` (e.g., `devc-ser8250`) → `/dev/ser1` |
+| QNX API | `open()` + `tcgetattr()`/`tcsetattr()` + `read()`/`write()` |
+
+---
+
 ## 1. What is UART?
 
 **UART (Universal Asynchronous Receiver-Transmitter)** is a hardware-level, asynchronous, full-duplex serial communication protocol. It converts parallel data from a CPU/microcontroller into a sequential bitstream for transmission over physical wires, and vice versa.
@@ -131,6 +150,70 @@ Client Application ──► open("/dev/ser1") / read() / write()
 | **Crash Recovery** | UART driver bug causes Kernel Panic. | Driver process crashes, can be restarted without OS reboot. |
 | **Configuration API** | Standard POSIX `termios` + `ioctl()`. | Standard POSIX `termios` + `devctl()`. |
 
+---
+
+## 7. Common Mistakes / Gotchas
+
+* **Garbage characters** → baud rate or frame format mismatch.
+* **TX/RX not crossed** – TX of one side must go to RX of the other.
+* **Missing common GND** – random errors or no data.
+* **TTL vs RS-232 levels** – connecting 3.3 V UART directly to RS-232 (±12 V) can damage the board. Use a transceiver.
+* **Canonical mode left on** – `read()` waits for newline. Use raw mode (`cfmakeraw()`) for binary protocols.
+* **Overrun errors** at high baud – enable flow control or increase driver buffer sizes / priority.
+
+---
+
+## 8. Interview Questions
+
+<details>
+<summary><b>Q1. How does UART work without a clock?</b></summary>
+
+Both sides use the same pre-agreed baud rate. The receiver detects the falling edge of the start bit, then samples each bit in its middle (usually with 16× oversampling).
+</details>
+
+<details>
+<summary><b>Q2. What does 115200 8N1 mean and what is the real data rate?</b></summary>
+
+115200 bits/s, 8 data bits, no parity, 1 stop bit. Each byte uses 10 bits on the wire → about 11,520 bytes/s.
+</details>
+
+<details>
+<summary><b>Q3. What is a framing error vs. an overrun error?</b></summary>
+
+Framing error: stop bit not high (usually baud mismatch or noise). Overrun: a new byte arrived while the RX FIFO was full, so data was lost.
+</details>
+
+<details>
+<summary><b>Q4. What is RTS/CTS flow control?</b></summary>
+
+Hardware handshaking: a receiver signals it can accept data via RTS; the sender checks CTS before transmitting. Prevents buffer overflow.
+</details>
+
+<details>
+<summary><b>Q5. UART vs. RS-232?</b></summary>
+
+UART is the digital logic/protocol (frame format) at TTL levels. RS-232 is an electrical standard (±3…±15 V, inverted, connectors). Same software, different voltages.
+</details>
+
+<details>
+<summary><b>Q6. How do you configure a serial port in QNX?</b></summary>
+
+`open("/dev/ser1", O_RDWR)`, `tcgetattr()`, set baud with `cfsetispeed()`/`cfsetospeed()`, set data bits/parity/stop bits in `c_cflag`, choose raw mode, apply with `tcsetattr()`, then `read()`/`write()`. Line signals like RTS/DTR can be controlled with `devctl()`.
+</details>
+
+<details>
+<summary><b>Q7. Why does the RX timeout interrupt exist?</b></summary>
+
+If fewer bytes than the FIFO trigger level arrive, no watermark interrupt fires. The timeout interrupt (after ~4 idle character times) ensures leftover bytes are still delivered.
+</details>
+
+---
+
+## 9. Remember
+
+**No clock, same baud. Start-Data-Parity-Stop. 8N1 = 10 bits/byte. QNX: `/dev/serN` + `termios`.**
+
+---
 
 ## Code References
 

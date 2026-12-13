@@ -1,5 +1,24 @@
 # Communication Protocols: Aurora
 
+> **In one line:** Aurora is a lightweight **FPGA point-to-point serial link** (one or more multi-Gbps lanes, copper or fiber) that just moves data; the **application** defines packets, frames and CRC.
+
+## Quick Revision
+
+| Item | Remember |
+| :--- | :--- |
+| Type | Link-layer protocol for FPGA high-speed transceivers |
+| Topology | Point-to-point (no addressing, not a network) |
+| Lane | One serial channel; a channel can bond several lanes |
+| Encoding | 8B/10B (20% overhead) or 64B/66B (~3% overhead) |
+| Bandwidth | $R_{payload} = R_{line} \times N_{lanes} \times \eta$ |
+| Media | Copper or optical fiber |
+| Flow control | READY/VALID back-pressure, optional native flow control |
+| App responsibility | Frame/packet format, SOF/EOF, CRC |
+| QNX view | Not seen directly; QNX talks to FPGA via PCIe/DMA/shared memory |
+| Typical use | Image/video detectors, radar, FPGA-to-FPGA links |
+
+---
+
 ## 1. What is Aurora?
 
 **Aurora** is a lightweight, high-speed serial communication protocol used to transfer data between devices over serial lanes. It is commonly implemented in FPGA hardware and can carry data over copper or optical fiber.
@@ -127,6 +146,49 @@ QNX Application --> FPGA Driver --> FPGA Image Buffers --> Aurora Link
 ```
 
 The exact QNX interface depends on the FPGA board and application design.
+
+---
+
+## 7. Common Mistakes / Gotchas
+
+* **Using line rate as payload rate** – subtract encoding and framing overhead and keep margin.
+* **Both ends must match** – same encoding (8B/10B vs 64B/66B), lane count, line rate and reference clock.
+* **No recovery after link loss** – drop the partial frame and resync on the next SOF.
+* **Ignoring back-pressure** – if DDR/PCIe cannot keep up, FIFOs overflow and frames are corrupted.
+
+---
+
+## 8. Interview Questions
+
+<details>
+<summary><b>Q1. What is Aurora and where is it used?</b></summary>
+
+A lightweight, scalable link-layer protocol for high-speed serial transceivers, mostly in FPGAs. Used for point-to-point streaming like detector images, radar data, and FPGA-to-FPGA links.
+</details>
+
+<details>
+<summary><b>Q2. 8B/10B vs. 64B/66B?</b></summary>
+
+8B/10B maps 8 bits to 10 (20% overhead, DC balanced). 64B/66B adds 2 sync bits per 64 bits (~3% overhead), better for high rates.
+</details>
+
+<details>
+<summary><b>Q3. How do you size an Aurora link for a camera?</b></summary>
+
+Payload = width × height × bytes per pixel × fps. Example: 2048×2048×2 B×30 ≈ 240 MB/s ≈ 1.92 Gbps. Choose lanes and line rate so `line_rate × lanes × efficiency` clearly exceeds this with margin.
+</details>
+
+<details>
+<summary><b>Q4. How does QNX software get Aurora data?</b></summary>
+
+Aurora ends inside the FPGA. The FPGA writes frames to memory (DMA over PCIe) and signals the CPU (interrupt). A QNX driver/resource manager maps the buffers and notifies apps (e.g., shared memory + pulse).
+</details>
+
+---
+
+## 9. Remember
+
+**FPGA serial lanes, point-to-point, Gbps, 8B/10B or 64B/66B. Aurora moves bytes; your app defines frames and CRC.**
 
 ## Code Reference
 

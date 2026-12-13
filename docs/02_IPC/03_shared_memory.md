@@ -1,5 +1,19 @@
-```markdown
 # Inter-Process Communication (IPC): Shared Memory
+
+> **In one line:** `shm_open()` + `ftruncate()` + `mmap()` gives two processes the **same physical RAM**; it is the fastest IPC, but **you** must synchronize it (process-shared mutex, semaphore, atomics, or pulses).
+
+## Quick Revision
+
+| Item | Remember |
+| :--- | :--- |
+| Steps (creator) | `shm_open(O_CREAT)` → `ftruncate()` → `mmap()` |
+| Steps (user) | `shm_open()` → `mmap()` |
+| Cleanup | `munmap()` + `close()`; creator calls `shm_unlink()` |
+| Location | `/dev/shmem/<name>` |
+| Speed | Fastest – no kernel involvement after setup |
+| Sync | **Not provided** – use `PTHREAD_PROCESS_SHARED` mutex, semaphore, atomics |
+| Notify | Pair with pulses / semaphores ("data ready") |
+| Use for | Large data: camera frames, audio, sensor arrays |
 
 QNX Shared Memory provides the highest throughput IPC mechanism by mapping identical physical memory pages into the virtual address spaces of multiple processes. Data transfers occur directly via RAM bus reads and writes, completely bypassing the microkernel (`procnto`) after initial setup.
 
@@ -60,14 +74,58 @@ QNX Shared Memory provides the highest throughput IPC mechanism by mapping ident
 
 ---
 
+## Common Mistakes / Gotchas
+
+* **Storing pointers** inside shared memory: each process may map it at a **different virtual address**. Store offsets instead.
+* **Normal mutex in shared memory** does not work across processes. Set `pthread_mutexattr_setpshared(PTHREAD_PROCESS_SHARED)`.
+* **Reader starts before writer** called `ftruncate()` → size 0 → `mmap()` fails or `SIGBUS`.
+* **Forgetting `shm_unlink()`** leaves the object in `/dev/shmem` after the processes exit.
+* **Process dies while holding the mutex** → others block forever. Consider robust mutexes or a different notification design.
+
+---
+
+## Interview Questions
+
+<details>
+<summary><b>Q1. Why is shared memory the fastest IPC?</b></summary>
+
+After setup, both processes read/write the same physical pages directly. No system calls, no context switches, no copies.
+</details>
+
+<details>
+<summary><b>Q2. What are the steps to create and use shared memory?</b></summary>
+
+Creator: `shm_open(name, O_CREAT|O_RDWR)` → `ftruncate(fd, size)` → `mmap()`. User: `shm_open(name, O_RDWR)` → `mmap()`. Cleanup: `munmap()`, `close()`, and `shm_unlink()` by the owner.
+</details>
+
+<details>
+<summary><b>Q3. How do you synchronize access to shared memory?</b></summary>
+
+Put a mutex/condvar inside the shared region with the `PTHREAD_PROCESS_SHARED` attribute, use named POSIX semaphores, lock-free atomics/ring buffers, or notify with pulses.
+</details>
+
+<details>
+<summary><b>Q4. Shared memory vs. message passing – when to choose which?</b></summary>
+
+Shared memory for large or high-rate data. Message passing for commands, control and request/response (built-in sync, priority inheritance, clean ownership). Common pattern: data in shared memory, notification via pulse.
+</details>
+
+<details>
+<summary><b>Q5. Why can't you store pointers in shared memory?</b></summary>
+
+Each process can map the region at a different virtual address, so a pointer valid in one process is garbage in another. Store offsets from the base address.
+</details>
+
+---
+
+## Remember
+
+**open → truncate → mmap. Fastest, but no built-in sync. Store offsets, not pointers. Unlink when done.**
+
+---
+
 ## Code References
 
 * [Shared Header Structure (`shm_common.h`)](../../src/IPC/03_shared_memory/shm_common.h)
 * [Producer Implementation (`producer.c`)](../../src/IPC/03_shared_memory/producer.c)
 * [Consumer Implementation (`consumer.c`)](../../src/IPC/03_shared_memory/consumer.c)
-
-```
-
-<FollowUp label="Ready to get the source code files (shm_common.h, producer.c, consumer.c) next?" query="Provide the C source code files for shm_common.h, producer.c, and consumer.c to save under src/IPC/03_shared_memory/."/>
-
-```

@@ -1,29 +1,40 @@
-
----
-
 # Inter-Process Communication (IPC): Remote Procedure Call (RPC)
 
-## What Part
+> **In one line:** RPC makes a call to another process/machine look like a local function call: a **client stub** serializes the arguments, a transport carries them, and a **server stub** deserializes, calls the real function and sends the result back.
+
+## Quick Revision
+
+| Item | Remember |
+| :--- | :--- |
+| Goal | Location transparency – remote call looks local |
+| IDL | Interface definition (e.g., `.proto`, FIDL) used to generate stubs |
+| Client stub (proxy) | Marshals args, sends, waits for result |
+| Server stub (skeleton) | Unmarshals, dispatches by function ID, marshals result |
+| Marshalling issues | Endianness, padding/alignment, variable-length data |
+| Framing over TCP | Header with length + message ID + function ID |
+| Examples | gRPC, SOME/IP (automotive), CommonAPI, D-Bus |
+| QNX insight | Every POSIX call to a resource manager **is** an RPC over native messages |
+
+## What Is It?
 
 A **Remote Procedure Call (RPC)** is an inter-process and inter-node communication abstraction. It allows an application to invoke a procedure or method located in a different process memory space (or on a physically distinct machine across a network) using the exact same syntactic call convention as a local function call.
 
-```
-+-------------+                     +-------------+
-|   Client    |                     |   Server    |
-| Application |                     | Application |
-+------+------+                     +------+------+
-       |  local call                       ^  dispatches
-       v                                   |
-+-------------+                     +-------------+
-| Client Stub |                     | Server Stub |
-+------+------+                     +------+------+
-       |  serialize (marshal)              ^  deserialize (unmarshal)
-       v                                   |
-+-------------+                     +-------------+
-|   Network   | ===== Wire (TCP) =====> |   Network   |
-| (Sockets)   | <==== Connection ===== | (Sockets)   |
-+-------------+                     +-------------+
-
+```text
++-------------+                         +-------------+
+|   Client    |                         |   Server    |
+| Application |                         | Application |
++------+------+                         +------+------+
+       |  local call                           ^  dispatches
+       v                                       |
++-------------+                         +-------------+
+| Client Stub |                         | Server Stub |
++------+------+                         +------+------+
+       |  serialize (marshal)                  ^  deserialize (unmarshal)
+       v                                       |
++-------------+                         +-------------+
+|  Transport  | ===== request  =======> |  Transport  |
+|  (Sockets)  | <==== response ======== |  (Sockets)  |
++-------------+                         +-------------+
 ```
 
 ---
@@ -61,7 +72,57 @@ A **Remote Procedure Call (RPC)** is an inter-process and inter-node communicati
 
 ---
 
+## Common Mistakes / Gotchas
+
+* **Sending raw structs** over the wire: padding and endianness differ between compilers/CPUs. Serialize field by field in a fixed byte order.
+* **Assuming one `recv()` = one message** on TCP. Read the header first, then exactly `payload_length` bytes.
+* **No timeouts:** a dead server blocks the client forever. Add timeouts and error codes.
+* **Ignoring partial failure:** a remote call can fail in ways a local call cannot (network loss, server restart). Design for retries and idempotency.
+
+---
+
+## Interview Questions
+
+<details>
+<summary><b>Q1. What is RPC and what problem does it solve?</b></summary>
+
+It lets code call a function in another process or machine as if it were local, hiding transport, serialization and connection handling.
+</details>
+
+<details>
+<summary><b>Q2. What are stubs?</b></summary>
+
+Generated code on both sides. The client stub (proxy) packs arguments and sends them; the server stub (skeleton) unpacks them, calls the real function, and packs the result.
+</details>
+
+<details>
+<summary><b>Q3. What is marshalling and why is it hard?</b></summary>
+
+Converting in-memory data to a flat byte stream. Hard because of endianness, struct padding, pointers, and variable-length fields.
+</details>
+
+<details>
+<summary><b>Q4. How is RPC related to QNX message passing?</b></summary>
+
+QNX's `MsgSend()`/`MsgReply()` is a native synchronous RPC. libc turns `read()`/`write()` into messages sent to a resource manager, which "executes the procedure" and replies. With Qnet this even works across machines.
+</details>
+
+<details>
+<summary><b>Q5. Which RPC frameworks are used in automotive?</b></summary>
+
+SOME/IP (AUTOSAR, service-oriented over Ethernet), CommonAPI, and gRPC in some infotainment/cloud-connected stacks.
+</details>
+
+---
+
+## Remember
+
+**Stub → marshal → transport → unmarshal → call → reply. In QNX, every POSIX I/O call is already an RPC.**
+
+---
+
 ## Code References
-* [rpc_protocol (`rpc_protocol.h`)](../../src/IPC/07_rpc/rpc_protocol.h)
-* [rpc_server (`rpc_server.c`)](../../src/IPC/07_rpc/rpc_server.cpp)
-* [Srpc_client (`rpc_client.c`)](../../src/IPC/07_rpc/rpc_client.cpp)
+
+* [RPC protocol (`rpc_protocol.h`)](../../src/IPC/07_rpc/rpc_protocol.h)
+* [RPC server (`rpc_server.cpp`)](../../src/IPC/07_rpc/rpc_server.cpp)
+* [RPC client (`rpc_client.cpp`)](../../src/IPC/07_rpc/rpc_client.cpp)
