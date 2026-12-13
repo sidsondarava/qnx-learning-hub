@@ -12,6 +12,7 @@ Embedded systems rely on serial protocols to move data across hardware interface
   [ POINT-TO-POINT ]          [ BOARD-LEVEL BUS ]         [ DIFFERENTIAL NETWORK ]
   • UART (Asynchronous)       • SPI (High-Speed Synchronous) • CAN / CAN FD (Broadcast)
   • RS-232 (High Voltage)     • I2C (Low-Speed Open-Drain)   • RS-485 (Differential Serial)
+  • Aurora (FPGA Optical Link)
 
 ```
 
@@ -19,19 +20,19 @@ Embedded systems rely on serial protocols to move data across hardware interface
 
 ## 2. High-Level Protocol Comparison Matrix
 
-| Attribute | UART | RS-232 | SPI | I2C | CAN 2.0 / CAN FD |
-| --- | --- | --- | --- | --- | --- |
-| **Clocking** | Asynchronous | Asynchronous | Synchronous | Synchronous | Asynchronous |
-| **Duplex Mode** | Full Duplex | Full Duplex | Full Duplex | Half Duplex | Half Duplex |
-| **Topology** | Point-to-Point (2 Nodes) | Point-to-Point (2 Nodes) | Master-Slave (4+ wires) | Multi-Master / Multi-Slave | Multi-Master Broadcast |
-| **Wire Count** | 2 (TX, RX) + GND | 3 (TX, RX, GND) up to 9 | 4 + $N$ CS lines | 2 (SDA, SCL) + GND | 2 (CAN_H, CAN_L) |
-| **Signal Type** | Single-Ended (TTL/CMOS) | Single-Ended (Bipolar Voltage) | Single-Ended (CMOS) | Open-Drain (Pull-Ups) | Differential Voltage |
-| **Typical Speed** | 115.2 kbps – 3 Mbps | 19.2 kbps – 115.2 kbps | 10 Mbps – 100+ Mbps | 100 kbps – 3.4 Mbps | 1 Mbps (FD: 5–8 Mbps) |
-| **Max Distance** | PCB-level (< 1 meter) | ~15 meters (50 feet) | PCB-level (< 30 cm) | PCB-level (< 1 meter) | 40m @ 1Mbps (1km @ 50kbps) |
-| **Addressing** | None | None | Hardware Chip Select (CS) | 7-bit / 10-bit In-Band ID | 11-bit / 29-bit Message ID |
-| **Error Checking** | Parity bit (Optional) | Parity bit (Optional) | None (Hardware shift) | In-Band ACK / NACK bit | 15-bit / 21-bit CRC + ACK |
-| **QNX Driver** | `devc-ser8250` | `devc-ser8250` | `devc-spi-*` | `devc-i2c-*` | `devct-can-*` |
-| **QNX Node** | `/dev/ser1` | `/dev/ser1` | `/dev/spi0` | `/dev/i2c0` | `/dev/can1` |
+| Attribute | UART | RS-232 | SPI | I2C | CAN 2.0 / CAN FD | Aurora |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Clocking** | Asynchronous | Asynchronous | Synchronous | Synchronous | Asynchronous | Embedded transceiver clock recovery |
+| **Duplex Mode** | Full Duplex | Full Duplex | Full Duplex | Half Duplex | Half Duplex | Simplex or full duplex |
+| **Topology** | Point-to-Point (2 Nodes) | Point-to-Point (2 Nodes) | Master-Slave (4+ wires) | Multi-Master / Multi-Slave | Multi-Master Broadcast | Point-to-point FPGA link |
+| **Wire Count** | 2 (TX, RX) + GND | 3 (TX, RX, GND) up to 9 | 4 + $N$ CS lines | 2 (SDA, SCL) + GND | 2 (CAN_H, CAN_L) | 1 or more optical lanes |
+| **Signal Type** | Single-Ended (TTL/CMOS) | Single-Ended (Bipolar Voltage) | Single-Ended (CMOS) | Open-Drain (Pull-Ups) | Differential Voltage | Optical serial / GT differential fabric |
+| **Typical Speed** | 115.2 kbps – 3 Mbps | 19.2 kbps – 115.2 kbps | 10 Mbps – 100+ Mbps | 100 kbps – 3.4 Mbps | 1 Mbps (FD: 5–8 Mbps) | Multi-Gbps per lane |
+| **Max Distance** | PCB-level (< 1 meter) | ~15 meters (50 feet) | PCB-level (< 30 cm) | PCB-level (< 1 meter) | 40m @ 1Mbps (1km @ 50kbps) | Fiber link distance (module-dependent) |
+| **Addressing** | None | None | Hardware Chip Select (CS) | 7-bit / 10-bit In-Band ID | 11-bit / 29-bit Message ID | Application packet-defined |
+| **Error Checking** | Parity bit (Optional) | Parity bit (Optional) | None (Hardware shift) | In-Band ACK / NACK bit | 15-bit / 21-bit CRC + ACK | 8B/10B or 64B/66B + optional application CRC |
+| **QNX Driver** | `devc-ser8250` | `devc-ser8250` | `devc-spi-*` | `devc-i2c-*` | `devct-can-*` | Board/FPGA vendor resource manager |
+| **QNX Node** | `/dev/ser1` | `/dev/ser1` | `/dev/spi0` | `/dev/i2c0` | `/dev/can1` | Board-specific, e.g. `/dev/fpga0` |
 
 ---
 
@@ -90,6 +91,15 @@ Embedded systems rely on serial protocols to move data across hardware interface
 * **Core Characteristic:** Differential signaling (**CAN_H** & **CAN_L** terminated with $120\,\Omega$) with **bitwise non-destructive arbitration**.
 * **Key Concept:** **Lower Message Identifier = Higher Priority** (ID `0x001` overrides ID `0x7FF`).
 * **CAN vs. CAN FD:** CAN 2.0 carries up to 8 bytes at 1 Mbps; CAN FD carries up to 64 bytes at speeds up to 5–8 Mbps.
+
+---
+
+### F. Aurora
+
+* **Mental Model:** **A high-speed optical conveyor belt carrying packetized image blocks between an imaging sensor and FPGA.**
+* **Core Characteristic:** A lightweight point-to-point serial link implemented with FPGA transceiver/GTH/GTX/GTY IP and optical fiber.
+* **Key Concept:** The link encodes data in Aurora 8B/10B or 64B/66B blocks, while the application defines image packet, frame, and CRC boundaries.
+* **Typical Use:** Streaming high-resolution flat-panel detector data into FPGA DDR4 or a PCIe/DMA path.
 
 ---
 
